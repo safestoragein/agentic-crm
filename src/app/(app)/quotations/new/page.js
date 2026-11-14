@@ -11,6 +11,15 @@ import { getSession } from "@/lib/auth";
 import PlacesAutocompleteInput from "@/components/PlacesAutocompleteInput";
 
 const INITIALS = ["Mr", "Mrs", "Ms", "M/S"];
+// Where the customer came from — mandatory; stored in ss_customer.source.
+const SOURCES = [
+  ["knowlarity", "Knowlarity"],
+  ["interakt", "Interakt"],
+  ["from_mail", "From Mail"],
+  ["shared_by_other_teams", "Shared by other teams"],
+  ["meta", "Meta"],
+  ["google", "Google"],
+];
 const FLOORS = ["ground", "1", "2", "3", "4", "5", "6-10", ">10"];
 const LIFTS = ["Available", "Not Available"];
 const INTERCITY_THRESHOLD_KM = 65; // pickup ≥ this from the warehouse → intercity
@@ -25,6 +34,7 @@ export default function CreateQuotationPage() {
     customer_email: "",
     customer_local_city: "",
     relationship_manager_id: "",
+    source: "",
     pickup_address: "",
     pickup_floor: "",
     pickup_lift: "",
@@ -146,6 +156,7 @@ export default function CreateQuotationPage() {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.customer_email.trim())) return "Please enter a valid email address.";
     if (!form.customer_local_city) return "Please select the city.";
     if (!form.relationship_manager_id) return "Please assign a CRM user.";
+    if (!form.source) return "Please select the source.";
     // Warehouse arrival = the customer brings goods to the warehouse themselves
     // (own transport), so pickup address / floor / lift don't apply — same as the
     // legacy add_customer flow.
@@ -279,6 +290,16 @@ export default function CreateQuotationPage() {
               {opts.cities.map((c) => (
                 <option key={c.city_slug} value={c.city_slug}>
                   {c.city_name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Source" required>
+            <select value={form.source} onChange={(e) => set("source", e.target.value)} className={inputCls} required>
+              <option value="">Select option</option>
+              {SOURCES.map(([v, l]) => (
+                <option key={v} value={v}>
+                  {l}
                 </option>
               ))}
             </select>
