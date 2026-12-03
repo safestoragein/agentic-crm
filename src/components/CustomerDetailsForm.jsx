@@ -114,14 +114,40 @@ export default function CustomerDetailsForm({ customer, onSaved }) {
       return next;
     });
 
+  // The map pin has to follow the pickup address. Google hands us coordinates
+  // with the picked place; if we drop them the backend keeps the previous
+  // lat/lang and every quotation keeps pricing transport from the customer's
+  // old location (a Bengaluru pin on a Hyderabad address reads as 1053 km).
+  // Only set on a real pick — a blank would strand the pin.
+  const setPickupPlace = ({ lat, lng }) => {
+    if (lat == null || lng == null) return;
+    setForm((p) => ({ ...p, pickup_lat: String(lat), pickup_lang: String(lng) }));
+  };
+
+  // Editing the address text by hand orphans the pin from the last picked place
+  // (a place named "Agra Post" in a Bengaluru address once left an Agra pin on it).
+  const clearPickupPin = () => setForm((p) => (p.pickup_lat || p.pickup_lang ? { ...p, pickup_lat: "", pickup_lang: "" } : p));
+
+  // Typing an address by hand never yields coordinates, so warn rather than
+  // save an address that silently keeps the old pin.
+  const pickupPinStale =
+    editing &&
+    (form.pickup_address ?? "") !== (customer.pickup_address ?? "") &&
+    !form.pickup_lat;
+
   const save = async () => {
+    // Pick-only: a changed pickup address with no picked pin would keep the old pin.
+    if (pickupPinStale) {
+      alert("Please choose the pickup address from the dropdown list — typed or pasted addresses can't be saved.");
+      return;
+    }
     setSaving(true);
     try {
       await updateCustomerDetails(customer.customer_id, form);
       setEditing(false);
       onSaved?.();
     } catch {
-      alert("Couldn't save customer details. Please try again.");
+      alert("Couldn't save customer details. If you changed the pickup address, choose it from the dropdown list. Otherwise please try again.");
     } finally {
       setSaving(false);
     }
@@ -167,20 +193,44 @@ export default function CustomerDetailsForm({ customer, onSaved }) {
           </div>
         )}
         <Group title="Profile" fields={PROFILE} customer={customer} editing={editing} form={form} set={set} cities={cities} />
-        <Group title="Address" fields={ADDRESS} customer={customer} editing={editing} form={form} set={set} cities={cities} />
+        <Group
+          title="Address"
+          fields={ADDRESS}
+          customer={customer}
+          editing={editing}
+          form={form}
+          set={set}
+          cities={cities}
+          onPlace={{ pickup_address: setPickupPlace }}
+          onInvalidate={{ pickup_address: clearPickupPin }}
+          hints={{
+            pickup_address: pickupPinStale
+              ? "Pick the address from the dropdown — that's what moves the map pin, and the pickup distance is measured from it."
+              : "",
+          }}
+        />
       </div>
     </div>
   );
 }
 
-function Group({ title, fields, customer, editing, form, set, cities }) {
+function Group({ title, fields, customer, editing, form, set, cities, onPlace = {}, onInvalidate = {}, hints = {} }) {
   return (
     <div>
       <h3 className="mb-3 text-xs font-bold uppercase tracking-wide text-slate-400">{title}</h3>
       <div className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
         {fields.map((f) =>
           editing ? (
-            <EditCell key={f.key} field={f} value={form[f.key] ?? ""} onChange={(v) => set(f.key, v)} cities={cities} />
+            <EditCell
+              key={f.key}
+              field={f}
+              value={form[f.key] ?? ""}
+              onChange={(v) => set(f.key, v)}
+              onPlace={onPlace[f.key]}
+              onInvalidate={onInvalidate[f.key]}
+              hint={hints[f.key]}
+              cities={cities}
+            />
           ) : (
             <ViewCell key={f.key} field={f} value={customer[f.key]} />
           )
@@ -204,7 +254,7 @@ function ViewCell({ field, value }) {
 }
 
 /* ----------------------------- edit ----------------------------- */
-function EditCell({ field, value, onChange, cities }) {
+function EditCell({ field, value, onChange, onPlace, onInvalidate, hint, cities }) {
   const full = field.type === "textarea" || field.type === "address";
   const inputCls =
     "w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20";
@@ -231,6 +281,8 @@ function EditCell({ field, value, onChange, cities }) {
         <PlacesAutocompleteInput
           value={value}
           onChange={onChange}
+          onPlace={onPlace}
+          onInvalidate={onInvalidate}
           className={inputCls}
           placeholder="Start typing building name, area, city…"
         />
@@ -258,6 +310,7 @@ function EditCell({ field, value, onChange, cities }) {
       ) : (
         <input value={value} onChange={(e) => onChange(e.target.value)} className={inputCls} />
       )}
+      {hint ? <p className="mt-1 text-xs font-semibold text-amber-600">{hint}</p> : null}
     </div>
   );
 }
